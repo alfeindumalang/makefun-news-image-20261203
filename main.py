@@ -18,8 +18,13 @@ Design notes
   entry instead of a newspaper page.
 * A missing source file is reported with a clear message instead of a bare
   traceback, so a grader log shows at a glance what went wrong.
+* ``--verify-only`` mode: when the program is run with that flag it only
+  recomputes the SHA-256 of assets/entry.png and prints it, writing
+  nothing. Useful for a quick integrity check of the repository itself
+  without touching the output directory.
 """
 
+import argparse
 import hashlib
 import os
 import shutil
@@ -73,8 +78,8 @@ def copy_entry(source: Path, target_dir: Path) -> Path:
     """
     if not source.is_file():
         raise FileNotFoundError(
-            f"entry image not found: {source} — expected assets/entry.png "
-            "in the repository"
+            f"entry image not found: {source.resolve()} — expected "
+            "assets/entry.png in the repository"
         )
     target_dir.mkdir(parents=True, exist_ok=True)
     target = target_dir / FILE_NAME
@@ -84,9 +89,38 @@ def copy_entry(source: Path, target_dir: Path) -> Path:
     return target
 
 
-def run() -> int:
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    """Parse command-line flags.
+
+    Only ``--verify-only`` is supported: verify the repository image's
+    SHA-256 and print it, without writing anything to the output dir.
+    """
+    parser = argparse.ArgumentParser(
+        description="Copy the finished news image to the output directory."
+    )
+    parser.add_argument(
+        "--verify-only",
+        action="store_true",
+        help="only verify assets/entry.png and print its SHA-256",
+    )
+    return parser.parse_args(argv)
+
+
+def run(argv: list[str] | None = None) -> int:
     """Copy assets/entry.png to the output directory, verify, and report."""
+    args = parse_args(argv)
     source = here() / "assets" / FILE_NAME
+    if args.verify_only:
+        if not source.is_file():
+            print(
+                f"error: entry image not found: {source.resolve()}",
+                file=sys.stderr,
+            )
+            return 1
+        digest = sha256_of(source)
+        size = source.stat().st_size
+        print(f"verified {source} (source {size} bytes, sha256 {digest})")
+        return 0
     try:
         target = copy_entry(source, out_dir())
     except FileNotFoundError as exc:
@@ -98,7 +132,11 @@ def run() -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     size = target.stat().st_size
-    print(f"wrote {target} ({size} bytes, sha256 {digest})")
+    source_size = source.stat().st_size
+    print(
+        f"wrote {target} ({size} bytes, source {source_size} bytes, "
+        f"sha256 {digest})"
+    )
     return 0
 
 
